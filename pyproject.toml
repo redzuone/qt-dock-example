@@ -1,0 +1,10 @@
+[project]
+name = "qt-dock-example"
+version = "0.1.0"
+description = "Qt Advanced Docking System example using PySide6"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "pyside6==6.11.1",
+    "pyside6-qtads==5.0.0",
+]
