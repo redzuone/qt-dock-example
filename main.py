@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QWidget,
 )
 from PySide6QtAds import (  # type: ignore[import-untyped]
@@ -21,6 +23,9 @@ from PySide6QtAds import (  # type: ignore[import-untyped]
     SideBarBottom,
     SideBarRight,
 )
+
+# Single INI file for all perspectives
+_PERSPECTIVES_FILE = Path(__file__).parent / ".perspectives" / "perspectives.ini"
 
 
 class MyExampleWindow(QMainWindow):
@@ -125,6 +130,12 @@ class MyExampleWindow(QMainWindow):
         # ---- Perspective management in menu ----
         self._create_perspective_menu()
 
+        # Ensure perspectives directory exists
+        _PERSPECTIVES_FILE.parent.mkdir(exist_ok=True)
+
+        # Load saved perspectives from disk
+        self._load_perspectives_from_disk()
+
         # Save the default layout as a perspective for reset (deferred to after first paint)
         QTimer.singleShot(0, self._save_default_perspective)
 
@@ -143,10 +154,32 @@ class MyExampleWindow(QMainWindow):
         save_action.triggered.connect(self._save_perspective)
         self.menu_perspective.addAction(save_action)
 
+        delete_action = QAction("Delete Perspective...", self)
+        delete_action.triggered.connect(self._delete_perspective)
+        self.menu_perspective.addAction(delete_action)
+
+    def _get_settings(self) -> QSettings:
+        """Create a QSettings object for the perspectives INI file."""
+        return QSettings(str(_PERSPECTIVES_FILE), QSettings.IniFormat)
+
+    def _load_perspectives_from_disk(self) -> None:
+        """Load all saved perspectives from disk into the dock manager."""
+        if not _PERSPECTIVES_FILE.exists():
+            return
+        settings = self._get_settings()
+        self.dock_manager.loadPerspectives(settings)
+
+    def _save_perspectives_to_disk(self) -> None:
+        """Save all perspectives to disk."""
+        settings = self._get_settings()
+        self.dock_manager.savePerspectives(settings)
+        settings.sync()
+
     def _update_perspective_menu(self) -> None:
-        # Clear existing perspective actions (keep Save)
+        # Clear existing perspective actions (keep Save and Delete)
+        keep_texts = {"Save Perspective...", "Delete Perspective..."}
         for action in self.menu_perspective.actions():
-            if action.text() == "Save Perspective...":
+            if action.text() in keep_texts:
                 continue
             self.menu_perspective.removeAction(action)
 
@@ -163,12 +196,41 @@ class MyExampleWindow(QMainWindow):
         if not ok or not name:
             return
 
+        # Save current layout as a named perspective in memory
         self.dock_manager.addPerspective(name)
+
+        # Persist all perspectives to disk
+        self._save_perspectives_to_disk()
+
+        self._update_perspective_menu()
+
+    def _delete_perspective(self) -> None:
+        names = [n for n in self.dock_manager.perspectiveNames() if n != "Default"]
+        if not names:
+            QMessageBox.information(
+                self, "No Perspectives", "No perspectives to delete."
+            )
+            return
+
+        name, ok = QInputDialog.getItem(
+            self, "Delete Perspective", "Select perspective to delete:", names, 0, False
+        )
+        if not ok or not name:
+            return
+
+        # Remove from dock manager
+        self.dock_manager.removePerspective(name)
+
+        # Persist all perspectives to disk
+        self._save_perspectives_to_disk()
+
         self._update_perspective_menu()
 
     # -- lifecycle ------------------------------------------------------------
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        # Save all perspectives before closing
+        self._save_perspectives_to_disk()
         self.dock_manager.deleteLater()
         super().closeEvent(event)
 
